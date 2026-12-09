@@ -1,0 +1,64 @@
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
+from django.core.management.base import BaseCommand
+from django.utils import timezone
+
+from core.models import Trip
+
+User = get_user_model()
+
+
+class Command(BaseCommand):
+    help = "Seed demo Passenger/Agent accounts and sample bus trips."
+
+    def handle(self, *args, **options):
+        agent, created = User.objects.get_or_create(
+            email="agent@routeledger.com",
+            defaults={"role": User.Role.AGENT, "is_staff": True},
+        )
+        if created:
+            agent.set_password("AgentPass123!")
+            agent.save()
+
+        passenger, created = User.objects.get_or_create(
+            email="passenger@routeledger.com",
+            defaults={"role": User.Role.PASSENGER},
+        )
+        if created:
+            passenger.set_password("PassengerPass123!")
+            passenger.save()
+
+        base_day = timezone.now().replace(minute=0, second=0, microsecond=0)
+        sample_trips = [
+            ("New York, NY", "Boston, MA", 1, 9, 3900, 40),
+            ("New York, NY", "Boston, MA", 1, 15, 4500, 40),
+            ("New York, NY", "Washington, DC", 2, 10, 4200, 40),
+            ("Dallas, TX", "Austin, TX", 1, 8, 2900, 36),
+            ("Dallas, TX", "Houston, TX", 2, 13, 3500, 36),
+            ("Houston, TX", "San Antonio, TX", 2, 16, 2800, 36),
+            ("Los Angeles, CA", "Las Vegas, NV", 3, 11, 5200, 45),
+            ("Chicago, IL", "Detroit, MI", 3, 14, 4100, 40),
+        ]
+
+        created_count = 0
+        for origin, dest, days_ahead, hour, price_cents, seats in sample_trips:
+            departure = (base_day + timedelta(days=days_ahead)).replace(hour=hour)
+            _, was_created = Trip.objects.get_or_create(
+                origin=origin,
+                destination=dest,
+                departure_time=departure,
+                defaults={
+                    "price_cents": price_cents,
+                    "total_seats": seats,
+                    "available_seats": seats,
+                },
+            )
+            if was_created:
+                created_count += 1
+
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"Seed complete: demo users ready, {created_count} new trips added."
+            )
+        )
