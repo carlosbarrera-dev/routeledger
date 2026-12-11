@@ -2,7 +2,15 @@ from django.contrib import admin
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from core.views import LoginView, MeView, RegisterView, TripListView, health_check
+from core.views import (
+    LoginView,
+    MeView,
+    RegisterView,
+    TicketListCreateView,
+    TripListView,
+    VoucherListView,
+    health_check,
+)
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -12,4 +20,6 @@ urlpatterns = [
     path("api/auth/refresh/", TokenRefreshView.as_view(), name="auth-refresh"),
     path("api/auth/me/", MeView.as_view(), name="auth-me"),
     path("api/trips/", TripListView.as_view(), name="trip-list"),
+    path("api/tickets/", TicketListCreateView.as_view(), name="ticket-list-create"),
+    path("api/vouchers/", VoucherListView.as_view(), name="voucher-list"),
 ]

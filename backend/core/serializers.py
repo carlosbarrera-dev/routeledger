@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from .models import Ticket, Trip, Voucher
 
 from .models import Trip
 
@@ -55,4 +56,61 @@ class TripSerializer(serializers.ModelSerializer):
             "price_cents",
             "total_seats",
             "available_seats",
+        ]
+        
+class TicketCreateSerializer(serializers.Serializer):
+    trip_id = serializers.IntegerField()
+    seat_number = serializers.IntegerField(min_value=1)
+    voucher_code = serializers.CharField(
+        max_length=20,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+    )
+
+
+class TicketSerializer(serializers.ModelSerializer):
+    trip = TripSerializer(read_only=True)
+    passenger_email = serializers.EmailField(source="user.email", read_only=True)
+    cash_paid_cents = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Ticket
+        fields = [
+            "id",
+            "pnr_code",
+            "passenger_email",
+            "trip",
+            "seat_number",
+            "status",
+            "price_paid_cents",
+            "voucher_applied_cents",
+            "cash_paid_cents",
+            "created_at",
+        ]
+
+    def get_cash_paid_cents(self, obj):
+        return obj.price_paid_cents - obj.voucher_applied_cents
+
+
+class VoucherSerializer(serializers.ModelSerializer):
+    owner_email = serializers.EmailField(source="user.email", read_only=True)
+    source_pnr = serializers.CharField(
+        source="source_ticket.pnr_code",
+        read_only=True,
+        allow_null=True,
+    )
+
+    class Meta:
+        model = Voucher
+        fields = [
+            "id",
+            "code",
+            "owner_email",
+            "source_pnr",
+            "initial_amount_cents",
+            "remaining_amount_cents",
+            "status",
+            "expires_at",
+            "created_at",
         ]

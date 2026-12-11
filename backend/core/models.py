@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.db.models import Q
 
 
 class UserManager(BaseUserManager):
@@ -57,3 +58,108 @@ class Trip(models.Model):
 
     def __str__(self):
         return f"{self.origin} -> {self.destination} ({self.departure_time:%Y-%m-%d %H:%M})"
+    
+class Ticket(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        REBOOKED = "REBOOKED", "Rebooked"
+        CANCELLED_VOUCHERED = "CANCELLED_VOUCHERED", "Cancelled (Vouchered)"
+
+    pnr_code = models.CharField(max_length=12, unique=True, db_index=True)
+    user = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="tickets",
+    )
+    trip = models.ForeignKey(
+        Trip,
+        on_delete=models.PROTECT,
+        related_name="tickets",
+    )
+    seat_number = models.PositiveIntegerField()
+    status = models.CharField(
+        max_length=25,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+    )
+    price_paid_cents = models.PositiveIntegerField()
+    voucher_applied_cents = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            # PostgreSQL partial unique index: only ONE active ticket can hold a seat on a trip,
+            # while cancelled/rebooked historical tickets can still reference that seat safely.
+            models.UniqueConstraint(
+                fields=["trip", "seat_number"],
+                condition=Q(status="ACTIVE"),
+                name="unique_active_seat_per_trip",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.pnr_code} - Seat {self.seat_number} ({self.status})"
+
+
+class Voucher(models.Model):
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        DEPLETED = "DEPLETED", "Depleted"
+        EXPIRED = "EXPIRED", "Expired"
+
+    code = models.CharField(max_length=20, unique=True, db_index=True)
+    user = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="vouchers",
+    )
+    source_ticket = models.ForeignKey(
+        Ticket,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="generated_vouchers",
+    )
+    initial_amount_cents = models.PositiveIntegerField()
+    remaining_amount_cents = models.PositiveIntegerField()
+    status = models.CharField(
+        max_length=15,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+    )
+    expires_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.code} ({self.remaining_amount_cents}c remaining)"
+
+
+class AuditLog(models.Model):
+    class Action(models.TextChoices):
+        BOOKED = "BOOKED", "Booked"
+        REBOOKED = "REBOOKED", "Rebooked"
+        REFUNDED = "REFUNDED", "Refunded"
+
+    actor = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="audit_logs",
+    )
+    ticket = models.ForeignKey(
+        Ticket,
+        on_delete=models.PROTECT,
+        related_name="audit_logs",
+    )
+    action = models.CharField(max_length=20, choices=Action.choices)
+    metadata = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.action} on {self.ticket.pnr_code} by {self.actor.email}"

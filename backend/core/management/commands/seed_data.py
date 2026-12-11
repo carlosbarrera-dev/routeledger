@@ -4,13 +4,13 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from core.models import Trip
+from core.models import Trip, Voucher
 
 User = get_user_model()
 
 
 class Command(BaseCommand):
-    help = "Seed demo Passenger/Agent accounts and sample bus trips."
+    help = "Seed demo Passenger/Agent accounts, sample bus trips, and a demo voucher."
 
     def handle(self, *args, **options):
         agent, created = User.objects.get_or_create(
@@ -57,8 +57,19 @@ class Command(BaseCommand):
             if was_created:
                 created_count += 1
 
+        Voucher.objects.get_or_create(
+            code="DEMO50",
+            defaults={
+                "user": passenger,
+                "initial_amount_cents": 5000,
+                "remaining_amount_cents": 5000,
+                "status": Voucher.Status.ACTIVE,
+                "expires_at": timezone.now() + timedelta(days=90),
+            },
+        )
+
         self.stdout.write(
             self.style.SUCCESS(
-                f"Seed complete: demo users ready, {created_count} new trips added."
+                f"Seed complete: demo users & DEMO50 voucher ready, {created_count} new trips added."
             )
         )

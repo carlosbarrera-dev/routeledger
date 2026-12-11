@@ -8,6 +8,19 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
+from .models import Ticket, Trip, User, Voucher
+from .serializers import (
+    CustomTokenObtainPairSerializer,
+    RegisterSerializer,
+    TicketCreateSerializer,
+    TicketSerializer,
+    TripSerializer,
+    UserSerializer,
+    VoucherSerializer,
+)
+from .services import book_ticket
+
+
 from .models import Trip
 from .serializers import (
     CustomTokenObtainPairSerializer,
@@ -71,4 +84,47 @@ class TripListView(generics.ListAPIView):
                 raise ValidationError({"date": "Invalid date format. Use YYYY-MM-DD."})
             queryset = queryset.filter(departure_time__date=parsed_date)
 
+        return queryset
+    
+class TicketListCreateView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        # select_related joins trip and user in 1 SQL query instead of N+1 queries
+        queryset = Ticket.objects.select_related("trip", "user")
+
+        if request.user.role == User.Role.PASSENGER:
+            queryset = queryset.filter(user=request.user)
+
+        pnr = request.query_params.get("pnr")
+        ticket_status = request.query_params.get("status")
+
+        if pnr:
+            queryset = queryset.filter(pnr_code__icontains=pnr.strip())
+        if ticket_status:
+            queryset = queryset.filter(status=ticket_status.strip().upper())
+
+        return Response(TicketSerializer(queryset, many=True).data)
+
+    def post(self, request):
+        serializer = TicketCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        ticket = book_ticket(
+            actor=request.user,
+            trip_id=serializer.validated_data["trip_id"],
+            seat_number=serializer.validated_data["seat_number"],
+            voucher_code=serializer.validated_data.get("voucher_code"),
+        )
+        return Response(TicketSerializer(ticket).data, status=status.HTTP_201_CREATED)
+
+
+class VoucherListView(generics.ListAPIView):
+    serializer_class = VoucherSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = Voucher.objects.select_related("user", "source_ticket")
+        if self.request.user.role == User.Role.PASSENGER:
+            queryset = queryset.filter(user=self.request.user)
         return queryset
