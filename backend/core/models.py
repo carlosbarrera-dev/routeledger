@@ -58,7 +58,8 @@ class Trip(models.Model):
 
     def __str__(self):
         return f"{self.origin} -> {self.destination} ({self.departure_time:%Y-%m-%d %H:%M})"
-    
+
+
 class Ticket(models.Model):
     class Status(models.TextChoices):
         ACTIVE = "ACTIVE", "Active"
@@ -89,8 +90,6 @@ class Ticket(models.Model):
     class Meta:
         ordering = ["-created_at"]
         constraints = [
-            # PostgreSQL partial unique index: only ONE active ticket can hold a seat on a trip,
-            # while cancelled/rebooked historical tickets can still reference that seat safely.
             models.UniqueConstraint(
                 fields=["trip", "seat_number"],
                 condition=Q(status="ACTIVE"),
@@ -163,3 +162,27 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.action} on {self.ticket.pnr_code} by {self.actor.email}"
+
+
+class IdempotencyRecord(models.Model):
+    key = models.CharField(max_length=100)
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="idempotency_records",
+    )
+    endpoint = models.CharField(max_length=120)
+    status_code = models.PositiveSmallIntegerField()
+    response_body = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["key", "user", "endpoint"],
+                name="unique_idempotency_key_per_user_endpoint",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.key} ({self.endpoint})"

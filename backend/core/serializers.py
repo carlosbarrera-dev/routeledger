@@ -114,3 +114,7 @@ class VoucherSerializer(serializers.ModelSerializer):
             "expires_at",
             "created_at",
         ]
+
+class RebookTicketSerializer(serializers.Serializer):
+    new_trip_id = serializers.IntegerField()
+    new_seat_number = serializers.IntegerField(min_value=1)

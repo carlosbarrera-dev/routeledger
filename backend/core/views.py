@@ -11,6 +11,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from .models import Ticket, Trip, User, Voucher
 from .serializers import (
     CustomTokenObtainPairSerializer,
+    RebookTicketSerializer,
     RegisterSerializer,
     TicketCreateSerializer,
     TicketSerializer,
@@ -18,7 +19,7 @@ from .serializers import (
     UserSerializer,
     VoucherSerializer,
 )
-from .services import book_ticket
+from .services import book_ticket, cancel_ticket_to_voucher, rebook_ticket
 
 
 from .models import Trip
@@ -128,3 +129,33 @@ class VoucherListView(generics.ListAPIView):
         if self.request.user.role == User.Role.PASSENGER:
             queryset = queryset.filter(user=self.request.user)
         return queryset
+    
+class TicketCancelToVoucherView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, ticket_id):
+        payload, status_code = cancel_ticket_to_voucher(
+            actor=request.user,
+            ticket_id=ticket_id,
+            idempotency_key=request.headers.get("Idempotency-Key"),
+        )
+        return Response(payload, status=status_code)
+
+
+class TicketRebookView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request, ticket_id):
+        serializer = RebookTicketSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        payload, status_code = rebook_ticket(
+            actor=request.user,
+            ticket_id=ticket_id,
+            new_trip_id=serializer.validated_data["new_trip_id"],
+            new_seat_number=serializer.validated_data["new_seat_number"],
+            idempotency_key=request.headers.get("Idempotency-Key"),
+        )
+        return Response(payload, status=status_code)
+    
+    
