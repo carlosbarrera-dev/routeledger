@@ -1,4 +1,12 @@
-import type { LoginResponse, Trip, TripFilters, User } from "./types";
+import type {
+	BookTicketPayload,
+	LoginResponse,
+	Ticket,
+	Trip,
+	TripFilters,
+	User,
+	Voucher,
+} from "./types";
 
 const API_URL = import.meta.env.VITE_API_URL;
 
@@ -92,6 +100,57 @@ export async function fetchTrips(filters: TripFilters): Promise<Trip[]>
 		: `${API_URL}/api/trips/`;
 
 	const response = await fetch(url);
+
+	if (!response.ok) {
+		throw new Error(await parseErrorMessage(response));
+	}
+
+	return response.json();
+}
+
+export async function fetchTickets(accessToken: string): Promise<Ticket[]> 
+{
+	const response = await fetch(`${API_URL}/api/tickets/`, {
+		headers: {
+			Authorization: `Bearer ${accessToken}`,
+		},
+	});
+
+	if (!response.ok) {
+		throw new Error(await parseErrorMessage(response));
+	}
+
+	return response.json();
+}
+
+export async function fetchVouchers(accessToken: string): Promise<Voucher[]> 
+{
+	const response = await fetch(`${API_URL}/api/vouchers/`, {
+		headers: {
+			Authorization: `Bearer ${accessToken}`,
+		},
+	});
+
+	if (!response.ok) {
+		throw new Error(await parseErrorMessage(response));
+	}
+
+	return response.json();
+}
+
+export async function bookTicket(
+	accessToken: string,
+	payload: BookTicketPayload
+): Promise<Ticket> 
+{
+	const response = await fetch(`${API_URL}/api/tickets/`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${accessToken}`,
+		},
+		body: JSON.stringify(payload),
+	});
 
 	if (!response.ok) {
 		throw new Error(await parseErrorMessage(response));

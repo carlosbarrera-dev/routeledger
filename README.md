@@ -82,7 +82,7 @@ routeledger/
 
 - [x] **Slice 0:** Monorepo scaffold, PostgreSQL connection, `/api/health/` endpoint, React health check
 - [X] **Slice 1:** User auth (JWT) & RBAC (`PASSENGER` / `AGENT`) + seeded trip search
-- [ ] **Slice 2:** Atomic seat booking with `select_for_update()` & voucher balance redemption
+- [x] **Slice 2:** Atomic seat booking with `select_for_update()` & voucher balance redemption
 - [ ] **Slice 3:** Idempotent ticket cancellation → voucher minting + lost-ticket rebooking
 - [ ] **Slice 4:** Agent support console, immutable audit logs, Playwright E2E suite & CI/CD deployment
 

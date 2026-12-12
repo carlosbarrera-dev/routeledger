@@ -1,18 +1,28 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { fetchCurrentUser, fetchTrips } from "./api";
+import { fetchCurrentUser, fetchTickets, fetchTrips, fetchVouchers } from "./api";
 import { AuthPanel } from "./components/AuthPanel";
+import { BookingModal } from "./components/BookingModal";
 import { formatCents } from "./types";
-import type { Trip, TripFilters, User } from "./types";
+import type { Ticket, Trip, TripFilters, User, Voucher } from "./types";
 
 const TOKEN_STORAGE_KEY = "routeledger_access_token";
 
 function App() 
 {
 	const [user, setUser] = useState<User | null>(null);
+	const [accessToken, setAccessToken] = useState<string | null>(
+		() => localStorage.getItem(TOKEN_STORAGE_KEY)
+	);
+
 	const [trips, setTrips] = useState<Trip[]>([]);
 	const [loadingTrips, setLoadingTrips] = useState(true);
 	const [tripError, setTripError] = useState<string | null>(null);
+
+	const [tickets, setTickets] = useState<Ticket[]>([]);
+	const [vouchers, setVouchers] = useState<Voucher[]>([]);
+	const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
+	const [bookingNotice, setBookingNotice] = useState<string | null>(null);
 
 	const [filters, setFilters] = useState<TripFilters>({
 		origin: "",
@@ -36,6 +46,20 @@ function App()
 		}
 	}
 
+	async function loadAccountData(token: string) 
+	{
+		try {
+			const [ticketList, voucherList] = await Promise.all([
+				fetchTickets(token),
+				fetchVouchers(token),
+			]);
+			setTickets(ticketList);
+			setVouchers(voucherList);
+		} catch {
+			// Ignore transient account load errors; auth check handles invalid tokens
+		}
+	}
+
 	// Restore user session on page reload if a valid JWT exists
 	useEffect(() => 
 	{
@@ -45,10 +69,15 @@ function App()
 		}
 
 		fetchCurrentUser(savedToken)
-			.then((currentUser) => setUser(currentUser))
+			.then((currentUser) => {
+				setUser(currentUser);
+				setAccessToken(savedToken);
+				loadAccountData(savedToken);
+			})
 			.catch(() => {
 				localStorage.removeItem(TOKEN_STORAGE_KEY);
 				setUser(null);
+				setAccessToken(null);
 			});
 	}, []);
 
@@ -58,16 +87,24 @@ function App()
 		loadTrips({ origin: "", destination: "", date: "" });
 	}, []);
 
-	function handleAuthSuccess(loggedInUser: User, accessToken: string) 
+	function handleAuthSuccess(loggedInUser: User, token: string) 
 	{
-		localStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
+		localStorage.setItem(TOKEN_STORAGE_KEY, token);
 		setUser(loggedInUser);
+		setAccessToken(token);
+		setBookingNotice(null);
+		loadAccountData(token);
 	}
 
 	function handleLogout() 
 	{
 		localStorage.removeItem(TOKEN_STORAGE_KEY);
 		setUser(null);
+		setAccessToken(null);
+		setTickets([]);
+		setVouchers([]);
+		setSelectedTrip(null);
+		setBookingNotice(null);
 	}
 
 	function handleSearchSubmit(event: FormEvent) 
@@ -80,7 +117,19 @@ function App()
 	{
 		const emptyFilters: TripFilters = { origin: "", destination: "", date: "" };
 		setFilters(emptyFilters);
-		loadTrips(emptyFilters);  // Pass emptyFilters directly since setFilters updates asynchronously
+		loadTrips(emptyFilters);
+	}
+
+	function handleBookingComplete(newTicket: Ticket) 
+	{
+		setSelectedTrip(null);
+		setBookingNotice(
+			`Booked ${newTicket.pnr_code} (Seat ${newTicket.seat_number}) — Voucher applied: ${formatCents(newTicket.voucher_applied_cents)}, Cash paid: ${formatCents(newTicket.cash_paid_cents)}.`
+		);
+		loadTrips(filters);
+		if (accessToken) {
+			loadAccountData(accessToken);
+		}
 	}
 
 	return (
@@ -118,6 +167,19 @@ function App()
 
 			<main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
 				{!user && <AuthPanel onAuthSuccess={handleAuthSuccess} />}
+
+				{bookingNotice && (
+					<div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+						<span>{bookingNotice}</span>
+						<button
+							type="button"
+							onClick={() => setBookingNotice(null)}
+							className="text-xs font-semibold text-emerald-700 hover:underline"
+						>
+							Dismiss
+						</button>
+					</div>
+				)}
 
 				<section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
 					<h2 className="mb-4 text-lg font-semibold">Search Trips</h2>
@@ -202,10 +264,15 @@ function App()
 										</span>
 										<button
 											type="button"
-											disabled
-											className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-400"
+											disabled={!user || trip.available_seats <= 0}
+											onClick={() => setSelectedTrip(trip)}
+											className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
 										>
-											Book Seat (Slice 2)
+											{!user
+												? "Sign in to Book"
+												: trip.available_seats <= 0
+													? "Sold Out"
+													: "Book Seat"}
 										</button>
 									</div>
 								</article>
@@ -213,7 +280,110 @@ function App()
 						</div>
 					)}
 				</section>
+
+				{user && (
+					<div className="grid gap-6 lg:grid-cols-3">
+						<section className="space-y-3 lg:col-span-2">
+							<h2 className="text-lg font-semibold">
+								{user.role === "AGENT" ? "All Tickets" : "My Tickets"} ({tickets.length})
+							</h2>
+
+							{tickets.length === 0 ? (
+								<p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+									No tickets booked yet.
+								</p>
+							) : (
+								<div className="space-y-3">
+									{tickets.map((ticket) => (
+										<article
+											key={ticket.id}
+											className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+										>
+											<div className="flex flex-wrap items-center justify-between gap-2">
+												<div className="flex items-center gap-2">
+													<span className="font-mono text-sm font-bold text-slate-900">
+														{ticket.pnr_code}
+													</span>
+													<span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+														{ticket.status}
+													</span>
+												</div>
+												<span className="text-xs text-slate-500">
+													Seat {ticket.seat_number}
+												</span>
+											</div>
+											<p className="mt-1 text-sm font-medium text-slate-800">
+												{ticket.trip.origin} &rarr; {ticket.trip.destination}
+											</p>
+											<div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+												<span>Fare: {formatCents(ticket.price_paid_cents)}</span>
+												<span>Voucher: {formatCents(ticket.voucher_applied_cents)}</span>
+												<span>Cash: {formatCents(ticket.cash_paid_cents)}</span>
+												{user.role === "AGENT" && <span>Passenger: {ticket.passenger_email}</span>}
+											</div>
+										</article>
+									))}
+								</div>
+							)}
+						</section>
+
+						<section className="space-y-3">
+							<h2 className="text-lg font-semibold">
+								{user.role === "AGENT" ? "All Vouchers" : "Voucher Wallet"} ({vouchers.length})
+							</h2>
+
+							{vouchers.length === 0 ? (
+								<p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+									No vouchers available.
+								</p>
+							) : (
+								<div className="space-y-3">
+									{vouchers.map((voucher) => (
+										<article
+											key={voucher.id}
+											className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+										>
+											<div className="flex items-center justify-between">
+												<span className="font-mono text-sm font-bold text-slate-900">
+													{voucher.code}
+												</span>
+												<span
+													className={
+														voucher.status === "ACTIVE"
+															? "rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800"
+															: "rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600"
+													}
+												>
+													{voucher.status}
+												</span>
+											</div>
+											<p className="mt-2 text-lg font-bold text-slate-900">
+												{formatCents(voucher.remaining_amount_cents)}{" "}
+												<span className="text-xs font-normal text-slate-500">
+													/ {formatCents(voucher.initial_amount_cents)}
+												</span>
+											</p>
+											<p className="mt-1 text-xs text-slate-500">
+												Expires: {new Date(voucher.expires_at).toLocaleDateString()}
+											</p>
+										</article>
+									))}
+								</div>
+							)}
+						</section>
+					</div>
+				)}
 			</main>
+
+			{selectedTrip && accessToken && (
+				<BookingModal
+					trip={selectedTrip}
+					vouchers={vouchers}
+					accessToken={accessToken}
+					onClose={() => setSelectedTrip(null)}
+					onBooked={handleBookingComplete}
+				/>
+			)}
 		</div>
 	);
 }
