@@ -186,3 +186,67 @@ class IdempotencyRecord(models.Model):
 
     def __str__(self):
         return f"{self.key} ({self.endpoint})"
+
+
+class SupportCase(models.Model):
+    class Category(models.TextChoices):
+        MISSED_BUS = "MISSED_BUS", "Missed Bus"
+        VOUCHER_ISSUE = "VOUCHER_ISSUE", "Voucher Issue"
+        REBOOK_HELP = "REBOOK_HELP", "Rebooking Assistance"
+        REFUND_INQUIRY = "REFUND_INQUIRY", "Refund Inquiry"
+
+    class Priority(models.TextChoices):
+        LOW = "LOW", "Low"
+        MEDIUM = "MEDIUM", "Medium"
+        HIGH = "HIGH", "High"
+        URGENT = "URGENT", "Urgent"
+
+    class Status(models.TextChoices):
+        OPEN = "OPEN", "Open"
+        IN_PROGRESS = "IN_PROGRESS", "In Progress"
+        RESOLVED = "RESOLVED", "Resolved"
+
+    case_number = models.CharField(max_length=16, unique=True, db_index=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="support_cases",
+    )
+    assigned_agent = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assigned_cases",
+    )
+    ticket = models.ForeignKey(
+        Ticket,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="support_cases",
+    )
+    category = models.CharField(max_length=25, choices=Category.choices)
+    priority = models.CharField(
+        max_length=15,
+        choices=Priority.choices,
+        default=Priority.MEDIUM,
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.OPEN,
+    )
+    subject = models.CharField(max_length=160)
+    description = models.TextField()
+    resolution_note = models.TextField(blank=True, default="")
+    sla_due_at = models.DateTimeField()
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["sla_due_at"]
+
+    def __str__(self):
+        return f"{self.case_number} [{self.priority}] ({self.status})"

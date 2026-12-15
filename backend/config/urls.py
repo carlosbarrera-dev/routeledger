@@ -3,9 +3,12 @@ from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
 from core.views import (
+    AuditLogListView,
     LoginView,
     MeView,
     RegisterView,
+    SupportCaseListCreateView,
+    SupportCaseUpdateView,
     TicketCancelToVoucherView,
     TicketListCreateView,
     TicketRebookView,
@@ -34,4 +37,15 @@ urlpatterns = [
         name="ticket-rebook",
     ),
     path("api/vouchers/", VoucherListView.as_view(), name="voucher-list"),
+    path("api/audit-logs/", AuditLogListView.as_view(), name="audit-log-list"),
+    path(
+        "api/support-cases/",
+        SupportCaseListCreateView.as_view(),
+        name="support-case-list-create",
+    ),
+    path(
+        "api/support-cases/<int:case_id>/",
+        SupportCaseUpdateView.as_view(),
+        name="support-case-update",
+    ),
 ]

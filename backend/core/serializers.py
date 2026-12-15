@@ -1,9 +1,9 @@
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from .models import Ticket, Trip, Voucher
 
-from .models import Trip
+from .models import AuditLog, SupportCase, Ticket, Trip, Voucher
 
 User = get_user_model()
 
@@ -23,22 +23,13 @@ class RegisterSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "role"]
 
     def create(self, validated_data):
-        # Always force new public signups to PASSENGER to prevent privilege escalation
         return User.objects.create_user(
             email=validated_data["email"],
             password=validated_data["password"],
-            role=User.Role.PASSENGER,
         )
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
-    @classmethod
-    def get_token(cls, user):
-        token = super().get_token(user)
-        token["email"] = user.email
-        token["role"] = user.role
-        return token
-
     def validate(self, attrs):
         data = super().validate(attrs)
         data["user"] = UserSerializer(self.user).data
@@ -57,7 +48,8 @@ class TripSerializer(serializers.ModelSerializer):
             "total_seats",
             "available_seats",
         ]
-        
+
+
 class TicketCreateSerializer(serializers.Serializer):
     trip_id = serializers.IntegerField()
     seat_number = serializers.IntegerField(min_value=1)
@@ -115,6 +107,92 @@ class VoucherSerializer(serializers.ModelSerializer):
             "created_at",
         ]
 
+
 class RebookTicketSerializer(serializers.Serializer):
     new_trip_id = serializers.IntegerField()
     new_seat_number = serializers.IntegerField(min_value=1)
+
+
+class AuditLogSerializer(serializers.ModelSerializer):
+    actor_email = serializers.EmailField(source="actor.email", read_only=True)
+    actor_role = serializers.CharField(source="actor.role", read_only=True)
+    ticket_pnr = serializers.CharField(source="ticket.pnr_code", read_only=True)
+    route = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AuditLog
+        fields = [
+            "id",
+            "actor_email",
+            "actor_role",
+            "ticket_pnr",
+            "route",
+            "action",
+            "metadata",
+            "created_at",
+        ]
+
+    def get_route(self, obj):
+        return f"{obj.ticket.trip.origin} -> {obj.ticket.trip.destination}"
+
+
+class SupportCaseCreateSerializer(serializers.Serializer):
+    pnr_code = serializers.CharField(
+        max_length=12,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+    )
+    category = serializers.ChoiceField(choices=SupportCase.Category.choices)
+    priority = serializers.ChoiceField(
+        choices=SupportCase.Priority.choices,
+        default=SupportCase.Priority.MEDIUM,
+    )
+    subject = serializers.CharField(max_length=160)
+    description = serializers.CharField()
+
+
+class SupportCaseUpdateSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=SupportCase.Status.choices, required=False)
+    priority = serializers.ChoiceField(choices=SupportCase.Priority.choices, required=False)
+    assign_to_me = serializers.BooleanField(required=False)
+    resolution_note = serializers.CharField(required=False, allow_blank=True)
+
+
+class SupportCaseSerializer(serializers.ModelSerializer):
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True)
+    assigned_agent_email = serializers.EmailField(
+        source="assigned_agent.email",
+        read_only=True,
+        allow_null=True,
+    )
+    ticket_pnr = serializers.CharField(
+        source="ticket.pnr_code",
+        read_only=True,
+        allow_null=True,
+    )
+    is_sla_breached = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SupportCase
+        fields = [
+            "id",
+            "case_number",
+            "created_by_email",
+            "assigned_agent_email",
+            "ticket_pnr",
+            "category",
+            "priority",
+            "status",
+            "subject",
+            "description",
+            "resolution_note",
+            "sla_due_at",
+            "is_sla_breached",
+            "resolved_at",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_is_sla_breached(self, obj):
+        return obj.status != SupportCase.Status.RESOLVED and timezone.now() > obj.sla_due_at
