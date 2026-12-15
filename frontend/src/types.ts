@@ -68,6 +68,29 @@ export interface BookTicketPayload
 	voucher_code?: string;
 }
 
+export interface CancelToVoucherResponse 
+{
+	ticket: Ticket;
+	voucher: Voucher;
+	idempotent_replay: boolean;
+}
+
+export interface RebookTicketPayload 
+{
+	new_trip_id: number;
+	new_seat_number: number;
+}
+
+export interface RebookTicketResponse 
+{
+	old_ticket: Ticket;
+	new_ticket: Ticket;
+	fare_difference_cents: number;
+	additional_charge_cents: number;
+	change_voucher: Voucher | null;
+	idempotent_replay: boolean;
+}
+
 export function formatCents(cents: number): string 
 {
 	const dollars = (Math.abs(cents) / 100).toFixed(2);

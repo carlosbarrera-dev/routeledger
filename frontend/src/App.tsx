@@ -1,12 +1,41 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { fetchCurrentUser, fetchTickets, fetchTrips, fetchVouchers } from "./api";
+import {
+	cancelTicketToVoucher,
+	createIdempotencyKey,
+	fetchCurrentUser,
+	fetchTickets,
+	fetchTrips,
+	fetchVouchers,
+} from "./api";
 import { AuthPanel } from "./components/AuthPanel";
 import { BookingModal } from "./components/BookingModal";
+import { RebookModal } from "./components/RebookModal";
 import { formatCents } from "./types";
-import type { Ticket, Trip, TripFilters, User, Voucher } from "./types";
+import type {
+	RebookTicketResponse,
+	Ticket,
+	TicketStatus,
+	Trip,
+	TripFilters,
+	User,
+	Voucher,
+} from "./types";
 
 const TOKEN_STORAGE_KEY = "routeledger_access_token";
+
+function getTicketStatusClasses(status: TicketStatus): string 
+{
+	if (status === "ACTIVE") {
+		return "rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800";
+	}
+
+	if (status === "REBOOKED") {
+		return "rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800";
+	}
+
+	return "rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800";
+}
 
 function App() 
 {
@@ -22,7 +51,15 @@ function App()
 	const [tickets, setTickets] = useState<Ticket[]>([]);
 	const [vouchers, setVouchers] = useState<Voucher[]>([]);
 	const [selectedTrip, setSelectedTrip] = useState<Trip | null>(null);
-	const [bookingNotice, setBookingNotice] = useState<string | null>(null);
+	const [rebookingTicket, setRebookingTicket] = useState<Ticket | null>(null);
+
+	const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
+	const [cancellingId, setCancellingId] = useState<number | null>(null);
+	const [notice, setNotice] = useState<string | null>(null);
+	const [actionError, setActionError] = useState<string | null>(null);
+
+	// Reuse the same Idempotency-Key per ticket cancellation attempt to guard against retries
+	const cancelKeysRef = useRef<Record<number, string>>({});
 
 	const [filters, setFilters] = useState<TripFilters>({
 		origin: "",
@@ -92,7 +129,8 @@ function App()
 		localStorage.setItem(TOKEN_STORAGE_KEY, token);
 		setUser(loggedInUser);
 		setAccessToken(token);
-		setBookingNotice(null);
+		setNotice(null);
+		setActionError(null);
 		loadAccountData(token);
 	}
 
@@ -104,7 +142,10 @@ function App()
 		setTickets([]);
 		setVouchers([]);
 		setSelectedTrip(null);
-		setBookingNotice(null);
+		setRebookingTicket(null);
+		setConfirmCancelId(null);
+		setNotice(null);
+		setActionError(null);
 	}
 
 	function handleSearchSubmit(event: FormEvent) 
@@ -123,12 +164,68 @@ function App()
 	function handleBookingComplete(newTicket: Ticket) 
 	{
 		setSelectedTrip(null);
-		setBookingNotice(
+		setActionError(null);
+		setNotice(
 			`Booked ${newTicket.pnr_code} (Seat ${newTicket.seat_number}) — Voucher applied: ${formatCents(newTicket.voucher_applied_cents)}, Cash paid: ${formatCents(newTicket.cash_paid_cents)}.`
 		);
 		loadTrips(filters);
 		if (accessToken) {
 			loadAccountData(accessToken);
+		}
+	}
+
+	function handleRebookComplete(result: RebookTicketResponse) 
+	{
+		setRebookingTicket(null);
+		setActionError(null);
+
+		let fareSummary = "Even exchange ($0.00 difference).";
+		if (result.additional_charge_cents > 0) {
+			fareSummary = `Additional charge collected: ${formatCents(result.additional_charge_cents)}.`;
+		} else if (result.change_voucher) {
+			fareSummary = `Change voucher ${result.change_voucher.code} issued for ${formatCents(result.change_voucher.initial_amount_cents)}.`;
+		}
+
+		setNotice(
+			`Rebooked ${result.old_ticket.pnr_code} -> ${result.new_ticket.pnr_code} (Seat ${result.new_ticket.seat_number}). ${fareSummary}`
+		);
+		loadTrips(filters);
+		if (accessToken) {
+			loadAccountData(accessToken);
+		}
+	}
+
+	async function handleConfirmCancelToVoucher(ticket: Ticket) 
+	{
+		if (!accessToken) {
+			return;
+		}
+
+		if (!cancelKeysRef.current[ticket.id]) {
+			cancelKeysRef.current[ticket.id] = createIdempotencyKey();
+		}
+
+		setCancellingId(ticket.id);
+		setActionError(null);
+
+		try {
+			const result = await cancelTicketToVoucher(
+				accessToken,
+				ticket.id,
+				cancelKeysRef.current[ticket.id]
+			);
+			delete cancelKeysRef.current[ticket.id];
+			setConfirmCancelId(null);
+			setNotice(
+				`Cancelled ${result.ticket.pnr_code} and issued voucher ${result.voucher.code} for ${formatCents(result.voucher.initial_amount_cents)}.`
+			);
+			loadTrips(filters);
+			loadAccountData(accessToken);
+		} catch (err) {
+			const message = err instanceof Error ? err.message : "Cancellation failed.";
+			setActionError(message);
+		} finally {
+			setCancellingId(null);
 		}
 	}
 
@@ -168,13 +265,26 @@ function App()
 			<main className="mx-auto max-w-5xl space-y-6 px-4 py-8">
 				{!user && <AuthPanel onAuthSuccess={handleAuthSuccess} />}
 
-				{bookingNotice && (
+				{notice && (
 					<div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-						<span>{bookingNotice}</span>
+						<span>{notice}</span>
 						<button
 							type="button"
-							onClick={() => setBookingNotice(null)}
+							onClick={() => setNotice(null)}
 							className="text-xs font-semibold text-emerald-700 hover:underline"
+						>
+							Dismiss
+						</button>
+					</div>
+				)}
+
+				{actionError && (
+					<div className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+						<span>{actionError}</span>
+						<button
+							type="button"
+							onClick={() => setActionError(null)}
+							className="text-xs font-semibold text-red-700 hover:underline"
 						>
 							Dismiss
 						</button>
@@ -304,7 +414,7 @@ function App()
 													<span className="font-mono text-sm font-bold text-slate-900">
 														{ticket.pnr_code}
 													</span>
-													<span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+													<span className={getTicketStatusClasses(ticket.status)}>
 														{ticket.status}
 													</span>
 												</div>
@@ -321,6 +431,52 @@ function App()
 												<span>Cash: {formatCents(ticket.cash_paid_cents)}</span>
 												{user.role === "AGENT" && <span>Passenger: {ticket.passenger_email}</span>}
 											</div>
+
+											{ticket.status === "ACTIVE" && (
+												<div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+													<button
+														type="button"
+														onClick={() => {
+															setConfirmCancelId(null);
+															setRebookingTicket(ticket);
+														}}
+														className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+													>
+														Rebook
+													</button>
+
+													{confirmCancelId === ticket.id ? (
+														<div className="flex items-center gap-2">
+															<button
+																type="button"
+																disabled={cancellingId === ticket.id}
+																onClick={() => handleConfirmCancelToVoucher(ticket)}
+																className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+															>
+																{cancellingId === ticket.id
+																	? "Refunding..."
+																	: `Confirm ${formatCents(ticket.price_paid_cents)} Voucher`}
+															</button>
+															<button
+																type="button"
+																disabled={cancellingId === ticket.id}
+																onClick={() => setConfirmCancelId(null)}
+																className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+															>
+																Keep Ticket
+															</button>
+														</div>
+													) : (
+														<button
+															type="button"
+															onClick={() => setConfirmCancelId(ticket.id)}
+															className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+														>
+															Cancel to Voucher
+														</button>
+													)}
+												</div>
+											)}
 										</article>
 									))}
 								</div>
@@ -363,6 +519,11 @@ function App()
 													/ {formatCents(voucher.initial_amount_cents)}
 												</span>
 											</p>
+											{voucher.source_pnr && (
+												<p className="mt-1 text-xs text-slate-500">
+													From ticket: {voucher.source_pnr}
+												</p>
+											)}
 											<p className="mt-1 text-xs text-slate-500">
 												Expires: {new Date(voucher.expires_at).toLocaleDateString()}
 											</p>
@@ -382,6 +543,15 @@ function App()
 					accessToken={accessToken}
 					onClose={() => setSelectedTrip(null)}
 					onBooked={handleBookingComplete}
+				/>
+			)}
+
+			{rebookingTicket && accessToken && (
+				<RebookModal
+					ticket={rebookingTicket}
+					accessToken={accessToken}
+					onClose={() => setRebookingTicket(null)}
+					onRebooked={handleRebookComplete}
 				/>
 			)}
 		</div>

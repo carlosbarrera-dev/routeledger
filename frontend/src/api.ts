@@ -1,6 +1,9 @@
 import type {
 	BookTicketPayload,
+	CancelToVoucherResponse,
 	LoginResponse,
+	RebookTicketPayload,
+	RebookTicketResponse,
 	Ticket,
 	Trip,
 	TripFilters,
@@ -9,6 +12,15 @@ import type {
 } from "./types";
 
 const API_URL = import.meta.env.VITE_API_URL;
+
+export function createIdempotencyKey(): string 
+{
+	if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+		return crypto.randomUUID();
+	}
+
+	return `rl-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 async function parseErrorMessage(response: Response): Promise<string> 
 {
@@ -148,6 +160,51 @@ export async function bookTicket(
 		headers: {
 			"Content-Type": "application/json",
 			Authorization: `Bearer ${accessToken}`,
+		},
+		body: JSON.stringify(payload),
+	});
+
+	if (!response.ok) {
+		throw new Error(await parseErrorMessage(response));
+	}
+
+	return response.json();
+}
+
+export async function cancelTicketToVoucher(
+	accessToken: string,
+	ticketId: number,
+	idempotencyKey: string
+): Promise<CancelToVoucherResponse> 
+{
+	const response = await fetch(`${API_URL}/api/tickets/${ticketId}/cancel-to-voucher/`, {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${accessToken}`,
+			"Idempotency-Key": idempotencyKey,
+		},
+	});
+
+	if (!response.ok) {
+		throw new Error(await parseErrorMessage(response));
+	}
+
+	return response.json();
+}
+
+export async function rebookTicket(
+	accessToken: string,
+	ticketId: number,
+	payload: RebookTicketPayload,
+	idempotencyKey: string
+): Promise<RebookTicketResponse> 
+{
+	const response = await fetch(`${API_URL}/api/tickets/${ticketId}/rebook/`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${accessToken}`,
+			"Idempotency-Key": idempotencyKey,
 		},
 		body: JSON.stringify(payload),
 	});
