@@ -1,0 +1,25 @@
+{
+  "name": "routledger",
+  "version": "1.0.0",
+  "description": "A full-stack passenger transit ticketing, lost-ticket rebooking, and idempotent voucher refund system built with **React, TypeScript, Django REST Framework, PostgreSQL, and Playwright**.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/carlosbarrera-dev/routeledger.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/carlosbarrera-dev/routeledger/issues"
+  },
+  "homepage": "https://github.com/carlosbarrera-dev/routeledger#readme",
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "typescript": "^7.0.2"
+  }
+}
