@@ -1,20 +1,24 @@
 # RouteLedger
 
-A full-stack passenger transit ticketing, lost-ticket rebooking, and idempotent voucher refund system built with **React, TypeScript, Django REST Framework, PostgreSQL, and Playwright**.
+[![RouteLedger CI](https://github.com/carlosbarrera-dev/routeledger/actions/workflows/ci.yml/badge.svg)](https://github.com/carlosbarrera-dev/routeledger/actions/workflows/ci.yml)
 
-## Why I Built This
+A full-stack passenger transit ticketing, fare-difference rebooking, idempotent voucher refund, and SLA support operations platform built with **React, TypeScript, Tailwind CSS, Django REST Framework, PostgreSQL, and Playwright**.
 
-Passenger transit operations deal with high-stakes state transitions every day: concurrent seat bookings on the last available seat, lost-ticket rebookings across different fare tiers, partial voucher redemptions, and duplicate refund clicks caused by unstable connections.
+Designed around real-world intercity bus ticketing operations—where concurrent seat reservations, partial voucher redemptions, double-click refund retries, and missed-bus SLA escalations require strict transactional guarantees.
 
-**RouteLedger** models these workflows with production backend patterns—atomic database transactions, row-level locking, idempotency keys, integer-cent accounting, and immutable audit trails—paired with a typed React/TypeScript passenger and support-agent console.
+---
 
 ## Core Engineering Highlights
 
-- **Concurrency-Safe Seat Booking:** Uses PostgreSQL transactions and row-level locks (`SELECT ... FOR UPDATE`) to prevent double-booking when two requests target the same seat simultaneously.
-- **Idempotent Voucher Refunds:** Cancellation endpoints require an `Idempotency-Key` header so retried requests return the cached outcome instead of minting duplicate vouchers.
-- **Partial Voucher Ledger:** Tracks `initial_amount_cents` separately from `remaining_amount_cents` using integer-cent math to eliminate floating-point rounding drift.
-- **Role-Based Access Control (RBAC):** JWT authentication separates `PASSENGER` self-service flows from `AGENT` triage, PNR lookup, rebooking, and audit inspection.
-- **Automated Verification:** Backend unit/API coverage with **Pytest** and end-to-end user flow coverage with **Playwright** running in GitHub Actions.
+* **Zero-Drift Integer Money (ADR-001):** All fares, voucher balances, cash splits, and rebooking differences are stored and computed strictly in integer cents (`price_cents`, `remaining_amount_cents`) to eliminate floating-point rounding errors.
+* **Concurrency-Safe Seat Inventory (ADR-002):** Seat reservations and rebookings execute inside `transaction.atomic()` using PostgreSQL row-level locks (`select_for_update()`), enforced by a partial unique constraint (`unique_active_seat_per_trip`). Multi-trip rebookings acquire `Trip` locks in ascending ID order to prevent deadlocks.
+* **Idempotent Financial Mutations (ADR-003):** Ticket cancellations (`cancel-to-voucher`) and fare-difference rebookings require an `Idempotency-Key` header backed by `IdempotencyRecord`. Retried requests replay the original response without minting duplicate vouchers or double-releasing seats.
+* **Server-Side RBAC & Immutable Audit Trail:** Custom `PASSENGER` and `AGENT` roles are enforced via DRF permission classes (`IsAgent`), returning `403 Forbidden` to unauthorized calls while recording every `BOOKED`, `REBOOKED`, and `REFUNDED` event in an append-only `AuditLog`.
+* **SLA Support Operations Console:** Priority-driven SLA deadlines (Urgent: 2h, High: 6h, Medium: 24h, Low: 48h) with live breach detection, agent claiming, and resolution tracking.
+
+See [`DECISIONS.md`](./DECISIONS.md) for the full Architecture Decision Records (ADRs).
+
+---
 
 ## Tech Stack
 
@@ -22,70 +26,91 @@ Passenger transit operations deal with high-stakes state transitions every day: 
 | :--- | :--- |
 | **Frontend** | React, TypeScript, Vite, Tailwind CSS |
 | **Backend** | Python, Django, Django REST Framework, SimpleJWT |
-| **Database** | PostgreSQL |
-| **Testing & CI** | Pytest, Playwright, GitHub Actions |
-| **Deployment** | Vercel (Frontend), Render / Railway (Backend & PostgreSQL) |
+| **Database** | PostgreSQL 16 (row-level locking, partial unique constraints) |
+| **Testing** | Pytest, pytest-django (multi-threaded concurrency tests), Playwright E2E |
+| **CI/CD** | GitHub Actions (backend tests, frontend build, full-stack Playwright E2E) |
 
-## Architecture Overview
+---
 
-```text
-[ React + TypeScript SPA ]
-           │  HTTPS / JSON + JWT + Idempotency-Key
-           ▼
-[ Django REST Framework API ]
-   ├── Auth & RBAC (Passenger / Agent)
-   ├── Atomic Booking & Rebooking Service (select_for_update)
-   ├── Idempotent Refund & Voucher Ledger Service
-   └── Immutable Audit Logger
-           │
-           ▼
-[ PostgreSQL Database ]
-```
-
-## Database Schema
-
-| Table | Responsibility |
-| :--- | :--- |
-| `users` | Account credentials and role (`PASSENGER` or `AGENT`) |
-| `trips` | Route origin/destination, departure time, integer `price_cents`, seat inventory |
-| `tickets` | Unique PNR code, seat assignment, state machine (`ACTIVE`, `REBOOKED`, `CANCELLED_VOUCHERED`) |
-| `vouchers` | Issued credit code, source ticket FK, initial & remaining cent balances, expiration |
-| `idempotency_keys` | Stored request keys + cached JSONB responses for safe retries |
-| `audit_logs` | Immutable log of every booking, rebooking, and refund action with actor & metadata |
-
-## REST API Contract
+## API Overview
 
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
+| `GET` | `/api/health/` | Public | Service & PostgreSQL connectivity check |
 | `POST` | `/api/auth/register/` | Public | Register a new passenger account |
-| `POST` | `/api/auth/login/` | Public | Issue JWT access and refresh tokens |
-| `GET` | `/api/trips/` | Public | Search trips (`?origin=&destination=&date=`) |
-| `POST` | `/api/tickets/` | Auth | Book a seat atomically with optional `voucher_code` |
-| `GET` | `/api/tickets/` | Auth | List own tickets (Passenger) or search all by `?pnr=&status=` (Agent) |
-| `POST` | `/api/tickets/{pnr}/cancel/` | Auth | Idempotently cancel an `ACTIVE` ticket and mint a voucher |
-| `POST` | `/api/tickets/{pnr}/rebook/` | Auth | Atomically move an `ACTIVE` ticket to a new trip and settle fare delta |
-| `GET` | `/api/vouchers/` | Auth | List vouchers and remaining balances |
-| `GET` | `/api/audit-logs/` | Agent | Paginated audit trail of ticket and voucher mutations |
+| `POST` | `/api/auth/login/` | Public | Issue JWT access/refresh tokens + user profile |
+| `GET` | `/api/trips/` | Public | Search trips by `origin`, `destination`, and `date` |
+| `GET`, `POST` | `/api/tickets/` | Authenticated | List tickets or atomically book a seat with optional voucher |
+| `POST` | `/api/tickets/{id}/rebook/` | Authenticated | Idempotent rebooking with automatic fare-diff charge or change voucher |
+| `POST` | `/api/tickets/{id}/cancel-to-voucher/` | Authenticated | Idempotent cancellation releasing seat and minting 180-day voucher |
+| `GET` | `/api/vouchers/` | Authenticated | View passenger voucher wallet (or all vouchers for agents) |
+| `GET`, `POST` | `/api/support-cases/` | Authenticated | Open support cases and filter SLA-breached queue (`?breached=true`) |
+| `PATCH` | `/api/support-cases/{id}/` | **Agent Only** | Claim, prioritize, reopen, or resolve support cases |
+| `GET` | `/api/audit-logs/` | **Agent Only** | Filter immutable financial and ticketing audit history |
 
-## Planned Repository Structure
+---
 
-```text
-routeledger/
-├── backend/          # Django REST API, models, services, Pytest suite
-├── frontend/         # Vite + React + TypeScript application
-├── e2e/              # Playwright end-to-end test specs
-├── DECISIONS.md      # Architecture Decision Records (ADRs)
-└── README.md
+## Delivery Roadmap
+
+- [x] **Slice 1:** Project scaffolding, PostgreSQL setup, custom email/role Auth (JWT), and searchable Trip catalog.
+- [x] **Slice 2:** Atomic seat booking with `select_for_update()`, partial voucher redemption, My Tickets, and Voucher Wallet UI.
+- [x] **Slice 3:** Idempotent `cancel-to-voucher` refunds and 3-way fare-difference rebooking (higher fare charge, lower fare auto-voucher, even exchange).
+- [x] **Slice 4:** Agent-only `IsAgent` RBAC, SLA support case triage queue, and immutable Audit Trail console.
+- [x] **Slice 5:** Automated `pytest` backend suite (including 5-thread concurrency test), Playwright E2E smoke suite, and GitHub Actions CI pipeline.
+
+---
+
+## Local Quickstart
+
+### Prerequisites
+* Python 3.12+ (tested on 3.14)
+* Node.js 20+
+* PostgreSQL 16 running locally with a `routeledger` database
+
+### 1. Backend Setup
+```bash
+cd backend
+python -m venv .venv
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+
+pip install -r requirements.txt
+cp .env.example .env  # Update DATABASE_URL with your local PostgreSQL credentials
+python manage.py migrate
+python manage.py seed_data
+python manage.py runserver
 ```
 
-## Development Roadmap
+### 2. Frontend Setup
+```bash
+cd frontend
+npm install
+cp .env.example .env  # Defaults to VITE_API_URL=[http://127.0.0.1:8000](http://127.0.0.1:8000)
+npm run dev
+```
 
-- [x] **Slice 0:** Monorepo scaffold, PostgreSQL connection, `/api/health/` endpoint, React health check
-- [X] **Slice 1:** User auth (JWT) & RBAC (`PASSENGER` / `AGENT`) + seeded trip search
-- [x] **Slice 2:** Atomic seat booking with `select_for_update()` & voucher balance redemption
-- [x] **Slice 3:** Idempotent ticket cancellation → voucher minting + lost-ticket rebooking
-- [X] **Slice 4:** Agent support console, immutable audit logs, Playwright E2E suite & CI/CD deployment
+Open **`http://localhost:5173`** and sign in with the one-click demo buttons or credentials below:
 
-## Architecture Decisions
+| Role | Email | Password | Seeded Extras |
+| :--- | :--- | :--- | :--- |
+| **Passenger** | `passenger@routeledger.com` | `PassengerPass123!` | `$50.00` voucher (`DEMO50`) |
+| **Agent** | `agent@routeledger.com` | `AgentPass123!` | Full SLA Console + Audit Trail access |
 
-Key technical trade-offs (money representation, database choice, idempotency strategy, and test architecture) are documented in [`DECISIONS.md`](./DECISIONS.md).
+---
+
+## Running Tests
+
+### Backend Unit, Concurrency & Idempotency Tests
+```bash
+cd backend
+pytest
+```
+
+### End-to-End Browser Smoke Tests (Playwright)
+With both Django (`127.0.0.1:8000`) and Vite (`localhost:5173`) running:
+```bash
+cd e2e
+npm install
+npx playwright install chromium
+npx playwright test
+```
