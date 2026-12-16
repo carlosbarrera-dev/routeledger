@@ -1,6 +1,14 @@
 export type UserRole = "PASSENGER" | "AGENT";
 export type TicketStatus = "ACTIVE" | "REBOOKED" | "CANCELLED_VOUCHERED";
 export type VoucherStatus = "ACTIVE" | "DEPLETED" | "EXPIRED";
+export type AuditAction = "BOOKED" | "REBOOKED" | "REFUNDED";
+export type SupportCategory =
+	| "MISSED_BUS"
+	| "VOUCHER_ISSUE"
+	| "REBOOK_HELP"
+	| "REFUND_INQUIRY";
+export type SupportPriority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+export type SupportStatus = "OPEN" | "IN_PROGRESS" | "RESOLVED";
 
 export interface User 
 {
@@ -89,6 +97,55 @@ export interface RebookTicketResponse
 	additional_charge_cents: number;
 	change_voucher: Voucher | null;
 	idempotent_replay: boolean;
+}
+
+export interface AuditLog 
+{
+	id: number;
+	actor_email: string;
+	actor_role: UserRole;
+	ticket_pnr: string;
+	route: string;
+	action: AuditAction;
+	metadata: Record<string, unknown>;
+	created_at: string;
+}
+
+export interface SupportCase 
+{
+	id: number;
+	case_number: string;
+	created_by_email: string;
+	assigned_agent_email: string | null;
+	ticket_pnr: string | null;
+	category: SupportCategory;
+	priority: SupportPriority;
+	status: SupportStatus;
+	subject: string;
+	description: string;
+	resolution_note: string;
+	sla_due_at: string;
+	is_sla_breached: boolean;
+	resolved_at: string | null;
+	created_at: string;
+	updated_at: string;
+}
+
+export interface CreateSupportCasePayload 
+{
+	pnr_code?: string;
+	category: SupportCategory;
+	priority: SupportPriority;
+	subject: string;
+	description: string;
+}
+
+export interface UpdateSupportCasePayload 
+{
+	status?: SupportStatus;
+	priority?: SupportPriority;
+	assign_to_me?: boolean;
+	resolution_note?: string;
 }
 
 export function formatCents(cents: number): string 
