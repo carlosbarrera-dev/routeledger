@@ -7,19 +7,19 @@ test.describe("RouteLedger E2E Smoke Flows", () =>
 		await page.goto("/");
 
 		// Sign in via Passenger Demo shortcut
-		await page.getByRole("button", { name: "Passenger Demo" }).click();
-		await page.getByRole("button", { name: "Sign In" }).click();
+		await page.getByRole("button", { name: "Passenger Demo", exact: true }).click();
+		await page.getByRole("button", { name: "Sign In", exact: true }).click();
 
-		await expect(page.getByText("passenger@routeledger.com")).toBeVisible();
+		await expect(page.locator("header").getByText("passenger@routeledger.com")).toBeVisible();
 		await expect(page.getByRole("button", { name: "Audit Trail" })).toHaveCount(0);
 
 		// Book Seat 33 on the first available trip
-		await page.getByRole("button", { name: "Book Seat" }).first().click();
+		await page.getByRole("button", { name: "Book Seat", exact: true }).first().click();
 		await expect(page.getByRole("heading", { name: "Book Seat" })).toBeVisible();
 
 		const seatInput = page.locator('input[type="number"]');
 		await seatInput.fill("33");
-		await page.getByRole("button", { name: "Confirm Booking" }).click();
+		await page.getByRole("button", { name: "Confirm Booking", exact: true }).click();
 
 		// Capture the newly minted PNR from the confirmation banner
 		const bookedBanner = page.getByText(/Booked RL-[A-Z0-9]{6}/);
@@ -31,7 +31,7 @@ test.describe("RouteLedger E2E Smoke Flows", () =>
 
 		// Cancel that exact ticket to a voucher (releases Seat 33 so the test stays repeatable)
 		const ticketCard = page.locator("article", { hasText: pnr });
-		await ticketCard.getByRole("button", { name: "Cancel to Voucher" }).click();
+		await ticketCard.getByRole("button", { name: "Cancel to Voucher", exact: true }).click();
 		await ticketCard.getByRole("button", { name: /Confirm \$/ }).click();
 
 		await expect(
@@ -44,13 +44,13 @@ test.describe("RouteLedger E2E Smoke Flows", () =>
 		await page.goto("/");
 
 		// Sign in via Agent Demo shortcut
-		await page.getByRole("button", { name: "Agent Demo" }).click();
-		await page.getByRole("button", { name: "Sign In" }).click();
+		await page.getByRole("button", { name: "Agent Demo", exact: true }).click();
+		await page.getByRole("button", { name: "Sign In", exact: true }).click();
 
-		await expect(page.getByText("agent@routeledger.com")).toBeVisible();
+		await expect(page.locator("header").getByText("agent@routeledger.com")).toBeVisible();
 
 		// Verify Audit Trail renders persisted booking & refund events
-		await page.getByRole("button", { name: "Audit Trail" }).click();
+		await page.getByRole("button", { name: "Audit Trail", exact: true }).click();
 		await expect(
 			page.getByRole("heading", { name: /Immutable Financial & Operations Audit Trail/i })
 		).toBeVisible();
