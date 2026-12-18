@@ -1,6 +1,11 @@
 # RouteLedger
 
 [![RouteLedger CI](https://github.com/carlosbarrera-dev/routeledger/actions/workflows/ci.yml/badge.svg)](https://github.com/carlosbarrera-dev/routeledger/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel)](https://routeledger-lac.vercel.app)
+
+**Live App:** [routeledger-lac.vercel.app](https://routeledger-lac.vercel.app) · **API Health Check:** [routeledger-api.onrender.com/api/health/](https://routeledger-api.onrender.com/api/health/)
+
+> **Quick Test:** Use the one-click **Passenger Demo** (includes `$50.00` voucher `DEMO50`) or **Agent Demo** (unlocks SLA Support Console & Audit Trail) buttons on the login screen. *Note: The backend runs on Render's free tier, so the first request after inactivity may take ~30–50 seconds to wake up.*
 
 A full-stack passenger transit ticketing, fare-difference rebooking, idempotent voucher refund, and SLA support operations platform built with **React, TypeScript, Tailwind CSS, Django REST Framework, PostgreSQL, and Playwright**.
 
