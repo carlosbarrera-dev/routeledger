@@ -7,6 +7,7 @@ from django.db import connections
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from core.demo_trips import DEMO_TRIP_SCHEDULE, top_up_demo_trips
 from core.models import AuditLog, SupportCase, Ticket, Trip, Voucher
 
 User = get_user_model()
@@ -373,3 +374,51 @@ def test_support_case_sla_breach_and_agent_resolution(passenger, agent):
     assert resolved.data["assigned_agent_email"] == "agent@test.com"
     assert resolved.data["is_sla_breached"] is False
     assert resolved.data["resolved_at"] is not None
+
+
+@pytest.mark.django_db
+def test_trip_list_hides_departed_trips(trips, settings):
+    settings.DEMO_TRIP_TOP_UP = False
+    departed = trips["cheap"]
+    departed.departure_time = timezone.now() - timedelta(minutes=1)
+    departed.save(update_fields=["departure_time"])
+
+    response = APIClient().get("/api/trips/")
+
+    assert response.status_code == 200
+    assert {t["id"] for t in response.data} == {
+        trips["mid"].id,
+        trips["expensive"].id,
+    }
+
+
+@pytest.mark.django_db
+def test_trip_list_replaces_departed_demo_trips_once(settings):
+    settings.DEMO_TRIP_TOP_UP = True
+    top_up_demo_trips()
+    Trip.objects.update(departure_time=timezone.now() - timedelta(days=2))
+
+    first = APIClient().get("/api/trips/")
+    second = APIClient().get("/api/trips/")
+
+    assert len(first.data) == len(DEMO_TRIP_SCHEDULE)
+    assert [t["id"] for t in second.data] == [t["id"] for t in first.data]
+    assert Trip.objects.count() == 2 * len(DEMO_TRIP_SCHEDULE)
+    assert Trip.objects.filter(departure_time__gt=timezone.now()).count() == len(
+        DEMO_TRIP_SCHEDULE
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_top_ups_do_not_duplicate_trips():
+    def attempt_top_up(_):
+        try:
+            return top_up_demo_trips()
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        results = list(executor.map(attempt_top_up, range(5)))
+
+    assert sum(results) == len(DEMO_TRIP_SCHEDULE)
+    assert Trip.objects.count() == len(DEMO_TRIP_SCHEDULE)

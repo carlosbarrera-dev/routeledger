@@ -33,6 +33,9 @@ SECRET_KEY = os.getenv("SECRET_KEY", "dev-fallback-key")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "False") == "True"
 
+# Keep the demo catalog stocked with upcoming trips; set to "False" for real inventory
+DEMO_TRIP_TOP_UP = os.getenv("DEMO_TRIP_TOP_UP", "True") == "True"
+
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 
 extra_hosts = os.getenv("ALLOWED_HOSTS", "")

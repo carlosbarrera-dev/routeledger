@@ -35,12 +35,16 @@ export function RebookModal({
 			.then((data) => {
 				if (data.length > 0) {
 					setAllTrips(data);
+					// Departed trips are not listed, so preselect one that is
+					if (!data.some((t) => t.id === ticket.trip.id)) {
+						handleTripChange(String(data[0].id));
+					}
 				}
 			})
 			.catch(() => {
 				// Keep current ticket's trip available as fallback
 			});
-	}, []);
+	}, [ticket.trip.id]);
 
 	const targetTrip = allTrips.find((t) => t.id === Number(newTripId)) ?? ticket.trip;
 	const fareDiffCents = targetTrip.price_cents - ticket.price_paid_cents;

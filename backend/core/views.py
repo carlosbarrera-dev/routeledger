@@ -2,6 +2,7 @@ import secrets
 import string
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import connection
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -12,6 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
+from .demo_trips import top_up_demo_trips
 from .models import AuditLog, SupportCase, Ticket, Trip, User, Voucher
 from .permissions import IsAgent
 from .serializers import (
@@ -81,7 +83,11 @@ class TripListView(generics.ListAPIView):
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):
-        queryset = Trip.objects.all()
+        # No scheduler on the free hosting tier, so refresh demo departures on demand
+        if settings.DEMO_TRIP_TOP_UP:
+            top_up_demo_trips()
+
+        queryset = Trip.objects.filter(departure_time__gt=timezone.now())
         origin = self.request.query_params.get("origin")
         destination = self.request.query_params.get("destination")
         date_str = self.request.query_params.get("date")

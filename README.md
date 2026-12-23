@@ -52,7 +52,7 @@ See [`DECISIONS.md`](./DECISIONS.md) for the full Architecture Decision Records 
 | `GET` | `/api/health/` | Public | Service & PostgreSQL connectivity check |
 | `POST` | `/api/auth/register/` | Public | Register a new passenger account |
 | `POST` | `/api/auth/login/` | Public | Issue JWT access/refresh tokens + user profile |
-| `GET` | `/api/trips/` | Public | Search trips by `origin`, `destination`, and `date` |
+| `GET` | `/api/trips/` | Public | Search upcoming trips by `origin`, `destination`, and `date` |
 | `GET`, `POST` | `/api/tickets/` | Authenticated | List tickets or atomically book a seat with optional voucher |
 | `POST` | `/api/tickets/{id}/rebook/` | Authenticated | Idempotent rebooking with automatic fare-diff charge or change voucher |
 | `POST` | `/api/tickets/{id}/cancel-to-voucher/` | Authenticated | Idempotent cancellation releasing seat and minting 180-day voucher |
