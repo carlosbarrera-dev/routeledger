@@ -5,6 +5,14 @@
 
 **Live App:** [routeledger-lac.vercel.app](https://routeledger-lac.vercel.app) · **API Health Check:** [routeledger-api.onrender.com/api/health/](https://routeledger-api.onrender.com/api/health/)
 
+| Fare-difference rebooking | Agent SLA support console |
+| :---: | :---: |
+| [![Rebooking modal showing the additional charge due when moving to a higher-fare trip](docs/screenshots/rebooking.png)](docs/screenshots/rebooking.png) | [![Agent SLA Support Console with two support cases flagged SLA BREACHED](docs/screenshots/sla-console.png)](docs/screenshots/sla-console.png) |
+
+**Immutable audit trail:** one ticket booked, rebooked, and refunded to a voucher
+
+[![Audit Trail table listing BOOKED, REBOOKED, and REFUNDED events with actor and fare details](docs/screenshots/audit-trail.png)](docs/screenshots/audit-trail.png)
+
 > **Quick Test:** Use the one-click **Passenger Demo** (includes `$50.00` voucher `DEMO50`) or **Agent Demo** (unlocks SLA Support Console & Audit Trail) buttons on the login screen. *Note: The backend runs on Render's free tier, so the first request after inactivity may take ~30–50 seconds to wake up.*
 
 A full-stack passenger transit ticketing, fare-difference rebooking, idempotent voucher refund, and SLA support operations platform built with **React, TypeScript, Tailwind CSS, Django REST Framework, PostgreSQL, and Playwright**.
